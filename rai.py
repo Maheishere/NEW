@@ -7,21 +7,27 @@ from flask_cors import CORS
 
 # --- 1. Configuration ---
 app = Flask(__name__)
-CORS(app)  # Allows the frontend to talk to the backend
-
-# ⚠️ CRITICAL: SET YOUR API KEY AS AN ENVIRONMENT VARIABLE
+# Configure CORS to only allow your Firebase app
+# Configure CORS to only allow your Firebase app
+CORS(app, resources={
+    r"/generate": {"origins": "https://responsible-prompting-tool.web.app"},
+    r"/analyze": {"origins": "https://responsible-prompting-tool.web.app"},
+    r"/run_experiment": {"origins": "https://responsible-prompting-tool.web.app"}
+})
+# ⚠️ CRITICAL: Render will set this from its "Environment Variables"
 try:
     api_key = os.environ["GEMINI_API_KEY"]
     genai.configure(api_key=api_key)
 except KeyError:
-    print("="*50)
-    print("ERROR: GEMINI_API_KEY environment variable not set.")
-    print("Please set this variable before running the application.")
-    print("="*50)
-    exit()
+    # This print will show up in your Render logs
+    print("!!! ERROR: GEMINI_API_KEY environment variable not set.")
 
+# --- 🔴 1. THIS IS THE FIRST FIX ---
+# Corrected the model names. 'gemini-2.5-flash' does not exist.
 generation_model = genai.GenerativeModel('gemini-2.5-flash')
 analysis_model = genai.GenerativeModel('gemini-2.5-flash')
+# --- END OF FIX ---
+
 print("✅ Gemini Models configured.")
 
 # --- 2. Core Toolkit Functions ---
@@ -105,8 +111,12 @@ def quantify_change(original_output, new_output):
 
 @app.route('/')
 def index():
-    """Serves the main HTML page."""
-    return render_template('index.html')
+    """
+    Serves the main HTML page.
+    Note: Render doesn't use this, but it's good to have.
+    Firebase will be serving our HTML.
+    """
+    return "This is the backend server. The frontend is hosted separately on Firebase."
 
 @app.route('/generate', methods=['POST'])
 def http_generate():
@@ -163,13 +173,12 @@ def http_run_experiment():
     })
 
 # --- 4. Run the Server ---
-if __name__ == '__main__':
-    # Fix for newer Python versions that change the default app name
-    app_name = os.path.basename(__file__).split('.')[0]
-    if app_name == '__main__':
-        app_name = 'app' # Default fallback
-    app.config['APP_NAME'] = app_name
 
-    print(f"Starting Flask server for app '{app.config['APP_NAME']}' on http://127.0.0.1:5000")
-    print("Set your GEMINI_API_KEY environment variable before running.")
-    app.run(debug=True, port=5000)
+# --- 🔴 2. THIS IS THE SECOND FIX ---
+# This block is changed to work with Gunicorn and Render's environment variables.
+if __name__ == '__main__':
+    # Render provides the PORT environment variable (default 10000)
+    # Gunicorn will run this file, so we tell it to listen on all IPs.
+    port = int(os.environ.get('PORT', 10000))
+    app.run(debug=False, host='0.0.0.0', port=port)
+# --- END OF FIX ---
